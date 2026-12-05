@@ -100,4 +100,230 @@ button:hover{transform:translateY(-2px)}button:disabled{opacity:.55;cursor:wait;
 
 <section class="panel pool-panel">
 <div class="pool-head">
-<h2>
+<h2>配置する項目</h2>
+<span class="small-note" id="count">未配置：16</span>
+</div>
+
+<div class="pool" id="pool">
+<div class="card" data-name="初めていく喫茶店">初めていく喫茶店</div>
+<div class="card" data-name="よくいく喫茶店">よくいく喫茶店</div>
+<div class="card" data-name="映画館">映画館</div>
+<div class="card" data-name="美術館">美術館</div>
+<div class="card" data-name="銭湯">銭湯</div>
+<div class="card" data-name="ショッピングモール">ショッピングモール</div>
+<div class="card" data-name="水族館/動物園">水族館/動物園</div>
+<div class="card" data-name="カラオケ">カラオケ</div>
+<div class="card" data-name="テーマパーク">テーマパーク</div>
+<div class="card" data-name="ライブ/スポーツ観戦">ライブ/スポーツ観戦</div>
+<div class="card" data-name="旅行(新幹線):日帰り">旅行(新幹線):日帰り</div>
+<div class="card" data-name="旅行(新幹線):泊まり">旅行(新幹線):泊まり</div>
+<div class="card" data-name="旅行(飛行機):日帰り">旅行(飛行機):日帰り</div>
+<div class="card" data-name="旅行(飛行機):泊まり">旅行(飛行機):泊まり</div>
+<div class="card" data-name="お寺">お寺</div>
+<div class="card" data-name="神社">神社</div>
+</div>
+
+<div class="actions">
+<button class="secondary" id="resetBtn">最初からやり直す</button>
+<button class="primary" id="saveBtn">回答を送信する</button>
+</div>
+
+<div class="status" id="status" aria-live="polite">項目をマップへドラッグして配置してください。</div>
+</section>
+
+</main>
+
+<script>
+(() => {
+
+  const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxvz97ruj9gByLs4MS3AXBW3wOqPwGxByaGZ1CrlVBAWZ5fdv019ALcLtqgc4err3Y/exec";
+  const plot = document.getElementById('plot');
+  const pool = document.getElementById('pool');
+  const count = document.getElementById('count');
+  const status = document.getElementById('status');
+  const saveBtn = document.getElementById('saveBtn');
+
+  const allItems = [...pool.querySelectorAll('.card')].map(c => c.dataset.name);
+
+  let active = null;
+  let dragOrigin = null;
+
+  function updateCount() {
+    const n = pool.querySelectorAll('.card').length;
+    count.textContent = `未配置：${n}`;
+    pool.querySelector('.empty')?.remove();
+
+    if (!n) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'すべての項目を配置しました。';
+      pool.appendChild(empty);
+    }
+  }
+
+  function positionInPlot(card, clientX, clientY) {
+    const r = plot.getBoundingClientRect();
+    const x = Math.max(2, Math.min(98, (clientX-r.left)/r.width*100));
+    const y = Math.max(2, Math.min(98, (clientY-r.top)/r.height*100));
+
+    card.style.left = x+'%';
+    card.style.top = y+'%';
+    card.dataset.x = x.toFixed(2);
+    card.dataset.y = y.toFixed(2);
+  }
+
+  document.addEventListener('pointerdown', e => {
+    const card = e.target.closest('.card');
+    if (!card) return;
+
+    e.preventDefault();
+    active = card;
+    dragOrigin = card.parentElement;
+    card.classList.add('dragging');
+
+    if (dragOrigin === pool) {
+      pool.insertBefore(
+        Object.assign(document.createElement('span'), {className:'drag-placeholder'}),
+        card
+      );
+      plot.appendChild(card);
+    }
+
+    positionInPlot(card, e.clientX, e.clientY);
+  });
+
+  document.addEventListener('pointermove', e => {
+    if (active) positionInPlot(active, e.clientX, e.clientY);
+  });
+
+  document.addEventListener('pointerup', e => {
+    if (!active) return;
+
+    const r = plot.getBoundingClientRect();
+    const inside = e.clientX>=r.left && e.clientX<=r.right &&
+                   e.clientY>=r.top && e.clientY<=r.bottom;
+
+    active.classList.remove('dragging');
+    const placeholder = pool.querySelector('.drag-placeholder');
+
+    if (!inside) {
+      if (dragOrigin === pool && placeholder) {
+        pool.insertBefore(active, placeholder);
+      } else {
+        pool.appendChild(active);
+      }
+      active.style.left='';
+      active.style.top='';
+      delete active.dataset.x;
+      delete active.dataset.y;
+    }
+
+    placeholder?.remove();
+
+    active = null;
+    dragOrigin = null;
+    updateCount();
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', () => {
+    [...plot.querySelectorAll('.card')].forEach(card => {
+      card.style.left='';
+      card.style.top='';
+      delete card.dataset.x;
+      delete card.dataset.y;
+      pool.appendChild(card);
+    });
+
+    updateCount();
+    status.textContent='すべての項目を元に戻しました。';
+  });
+
+  saveBtn.addEventListener('click', async () => {
+
+    const soloHabit = document.getElementById('soloHabit').value;
+    const gender = document.getElementById('userGender').value;
+
+    if (!soloHabit) {
+      status.textContent='普段一人行動をするか選択してください。';
+      document.getElementById('soloHabit').focus();
+      return;
+    }
+
+    if (!gender) {
+      status.textContent='性別を選択してください。';
+      document.getElementById('userGender').focus();
+      return;
+    }
+
+    const placedCards = [...plot.querySelectorAll('.card')];
+
+    if (!placedCards.length) {
+      status.textContent='項目を1つ以上配置してください。';
+      return;
+    }
+
+    if (GOOGLE_SCRIPT_URL.startsWith('ここに')) {
+      status.textContent='まだ送信先が設定されていません。管理者がGoogle Apps ScriptのURLを設定してください。';
+      return;
+    }
+
+    const responseId = crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+    const coords = new Map(
+      placedCards.map(c => [
+        c.dataset.name,
+        {x:Number(c.dataset.x), y:Number(c.dataset.y)}
+      ])
+    );
+
+    const payload = {
+      responseId: responseId,
+      submittedAt: new Date().toISOString(),
+      soloHabit: soloHabit,
+      gender: gender,
+
+      items: allItems.map(item => {
+        const p = coords.get(item);
+
+        return {
+          name: item,
+          placed: !!p,
+          x: p ? p.x : '',
+          y: p ? p.y : ''
+        };
+      })
+    };
+
+    saveBtn.disabled = true;
+    status.textContent='回答を送信しています…';
+
+    try {
+      await fetch(GOOGLE_SCRIPT_URL, {
+        method:'POST',
+        mode:'no-cors',
+        headers:{
+          'Content-Type':'text/plain;charset=utf-8'
+        },
+        body:JSON.stringify(payload)
+      });
+
+      status.textContent='送信処理を行いました。スプレッドシートに回答が追加されているか確認してください。';
+
+    } catch (err) {
+      status.textContent='送信に失敗しました。通信環境と送信先URLを確認してください。';
+
+    } finally {
+      saveBtn.disabled = false;
+    }
+
+  });
+
+  updateCount();
+
+})();
+</script>
+
+</body>
+</html>
